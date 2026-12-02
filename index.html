@@ -590,7 +590,8 @@
         queue: [], // mảng các object { question, options: [{text, isCorrect}], answered: null | index }
         completedCount: 0,
         totalInitial: 0,
-        sessionStats: { correct: 0, wrong: 0 }
+        sessionStats: { correct: 0, wrong: 0 },
+        isEditingExplanation: false
       },
 
       // State cho Tab Thi thử
@@ -742,6 +743,7 @@
       appState.review.totalInitial = shuffled.length;
       appState.review.completedCount = 0;
       appState.review.sessionStats = { correct: 0, wrong: 0 };
+      appState.review.isEditingExplanation = false;
       appState.review.inSession = true;
       renderApp();
     }
@@ -751,6 +753,7 @@
       if (!currentCard || currentCard.answeredIndex !== null) return;
 
       currentCard.answeredIndex = optionIndex;
+      appState.review.isEditingExplanation = false;
       const isCorrect = currentCard.options[optionIndex].isCorrect;
       if (isCorrect) {
         appState.review.sessionStats.correct += 1;
@@ -763,6 +766,8 @@
     function handleReviewRate(rating) {
       const currentCard = appState.review.queue[0];
       if (!currentCard || currentCard.answeredIndex === null) return;
+
+      appState.review.isEditingExplanation = false;
 
       // Cập nhật thuật toán SM-2
       applySrsRating(currentCard.question.id, rating);
@@ -900,13 +905,38 @@
               ${isAnswered ? `
                 <div class="mt-6 pt-6 border-t border-slate-200">
                   <div class="rounded-xl p-4 sm:p-5 bg-slate-50 border border-slate-200 mb-6">
-                    <div class="flex items-center gap-2 font-semibold text-slate-800 text-sm mb-2">
-                      <span class="w-2 h-2 rounded-full ${userGotItRight ? 'bg-green-600' : 'bg-amber-500'}"></span>
-                      Lời giải & Kiến thức lý thuyết
+                    <div class="flex items-center justify-between gap-2 mb-2">
+                      <div class="flex items-center gap-2 font-semibold text-slate-800 text-sm">
+                        <span class="w-2 h-2 rounded-full ${userGotItRight ? 'bg-green-600' : 'bg-amber-500'}"></span>
+                        Lời giải & Kiến thức lý thuyết
+                      </div>
+                      ${!appState.review.isEditingExplanation ? `
+                        <button type="button" id="btn-edit-rev-exp" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-xs font-medium text-slate-600">
+                          ✏️ ${q.explanation ? 'Chỉnh sửa lời giải' : 'Thêm lời giải'}
+                        </button>
+                      ` : ''}
                     </div>
-                    <div class="explanation-text text-slate-700">
-                      ${q.explanation ? formatMultiline(q.explanation) : '<span class="italic text-slate-400">Câu hỏi này chưa có nội dung giải thích chi tiết.</span>'}
-                    </div>
+                    ${appState.review.isEditingExplanation ? `
+                      <div class="space-y-2.5 mt-2">
+                        <textarea id="rev-exp-textarea" rows="4" placeholder="Nhập ghi chú hoặc giải thích đáp án tại đây..."
+                          class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:border-blue-600 leading-relaxed">${escapeHtml(q.explanation || '')}</textarea>
+                        <div class="flex items-center justify-between gap-2">
+                          <span class="text-[11px] text-slate-400">Ctrl + Enter để lưu nhanh</span>
+                          <div class="flex items-center gap-2">
+                            <button type="button" id="btn-cancel-rev-exp" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700">
+                              Hủy
+                            </button>
+                            <button type="button" id="btn-save-rev-exp" class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">
+                              Lưu lời giải
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ` : `
+                      <div class="explanation-text text-slate-700">
+                        ${q.explanation ? formatMultiline(q.explanation) : '<span class="italic text-slate-400">Câu hỏi này chưa có nội dung giải thích chi tiết.</span>'}
+                      </div>
+                    `}
                   </div>
 
                   <div>
@@ -947,12 +977,66 @@
 
         document.getElementById('btn-exit-review').onclick = () => {
           appState.review.inSession = false;
+          appState.review.isEditingExplanation = false;
           renderApp();
         };
 
         document.querySelectorAll('.review-opt-btn').forEach(btn => {
           btn.onclick = () => handleReviewAnswerSelect(Number(btn.dataset.optIdx));
         });
+
+        const editExpBtn = document.getElementById('btn-edit-rev-exp');
+        if (editExpBtn) {
+          editExpBtn.onclick = () => {
+            appState.review.isEditingExplanation = true;
+            renderApp();
+            const ta = document.getElementById('rev-exp-textarea');
+            if (ta) {
+              ta.focus();
+              ta.selectionStart = ta.selectionEnd = ta.value.length;
+            }
+          };
+        }
+
+        const cancelExpBtn = document.getElementById('btn-cancel-rev-exp');
+        if (cancelExpBtn) {
+          cancelExpBtn.onclick = () => {
+            appState.review.isEditingExplanation = false;
+            renderApp();
+          };
+        }
+
+        const saveExpBtn = document.getElementById('btn-save-rev-exp');
+        if (saveExpBtn) {
+          saveExpBtn.onclick = () => {
+            const ta = document.getElementById('rev-exp-textarea');
+            const newExp = ta ? ta.value.trim() : '';
+            q.explanation = newExp;
+            const origQ = db.questions.find(item => item.id === q.id);
+            if (origQ) {
+              origQ.explanation = newExp;
+            }
+            saveDatabase();
+            appState.review.isEditingExplanation = false;
+            showToast('Đã lưu lời giải!', 'success');
+            renderApp();
+          };
+        }
+
+        const expTextarea = document.getElementById('rev-exp-textarea');
+        if (expTextarea) {
+          expTextarea.onkeydown = (e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+              e.preventDefault();
+              const btn = document.getElementById('btn-save-rev-exp');
+              if (btn) btn.click();
+            } else if (e.key === 'Escape') {
+              e.preventDefault();
+              const btn = document.getElementById('btn-cancel-rev-exp');
+              if (btn) btn.click();
+            }
+          };
+        }
 
         document.querySelectorAll('.srs-rate-btn').forEach(btn => {
           btn.onclick = () => handleReviewRate(Number(btn.dataset.rate));
